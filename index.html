@@ -165,7 +165,13 @@ h3.fold::after{content:'';flex:none;width:9px;height:9px;margin-left:auto;border
 .filter input[type=range]{flex:1;accent-color:var(--accent)}
 .filter b{color:var(--text);min-width:78px;text-align:right}
 .more{display:block;margin:18px auto 0;padding:11px 22px;border-radius:999px;background:var(--card);border:1px solid var(--line);color:var(--text)}
-.ai p{margin:0 0 8px;color:#e6e6ee;line-height:1.45}
+.aibtn{display:flex;flex-direction:column;align-items:flex-start;gap:3px;width:100%;text-align:left;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,rgba(255,159,28,.22),rgba(255,159,28,.08));border:1px solid var(--accent);color:var(--text)}
+.aibtn b{font-size:16px;color:var(--accent2)}
+.aibtn span{font-size:13px;color:var(--muted)}
+.aibtn.busy{opacity:.8}
+.ai{padding:14px 16px;border-radius:14px;background:var(--card);border:1px solid var(--accent)}
+.ailab{font-size:12px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--accent2);margin-bottom:8px}
+.ai p{margin:0 0 8px;color:#e6e6ee;line-height:1.45;font-size:15px}
 .ai p:last-child{margin-bottom:0}
 .note{padding:14px;border-radius:14px;background:var(--card);border:1px dashed var(--line);color:var(--muted);font-size:13px}
 .note b{color:var(--text)}
@@ -600,7 +606,7 @@ function renderNav() {
 function go(tab) { state.tab = tab; store.set('tab', tab); renderNav(); window.scrollTo(0, 0); renderTab(); }
 function renderTab(opts) { const t = ++token; ({ heute: vHeute, charts: vCharts, releases: vReleases, gut: vGut, listen: vListen, news: vNews })[state.tab](t, opts || {}); }
 const alive = t => t === token;
-const foot = () => '<div class="foot">Filmdaten von TMDB. Streaming Verfügbarkeit von JustWatch. Version 1.8 über GitHub.</div>';
+const foot = () => '<div class="foot">Filmdaten von TMDB. Streaming Verfügbarkeit von JustWatch. Version 1.9 über GitHub.</div>';
 
 /* ---- Heute ---- */
 async function vHeute(t) {
@@ -857,7 +863,11 @@ let JF = store.get('jf', { url: '', key: '' });
 let JFC = store.get('jfc', { ts: 0, items: [] });
 let JFSET = new Set(JFC.items.map(i => i.key));
 const jfOn = () => !!(JF.url && JF.key);
-const jfBase = () => String(JF.url || '').trim().replace(/\/+$/, '');
+const jfBase = () => {
+  let u = String(JF.url || '').trim().replace(/\/+$/, '');
+  if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+  return u;
+};
 const jfImg = i => jfBase() + '/Items/' + i.id + '/Images/Primary?maxHeight=330&quality=85&api_key=' + encodeURIComponent(JF.key);
 let jfBusy = null;
 async function jfLoad(force) {
@@ -1000,6 +1010,15 @@ async function vSport(t, opts = {}) {
 }
 
 /* ============ Detailansicht ============ */
+/* Trailer: bevorzugt deutscher Trailer von YouTube, sonst Original, sonst YouTube Suche */
+function trailerBtn(d, it) {
+  const vids = ((d && d.videos && d.videos.results) || []).filter(x => x.site === 'YouTube' && x.key);
+  const rank = x => (x.iso_639_1 === 'de' ? 0 : 10) + (x.type === 'Trailer' ? 0 : x.type === 'Teaser' ? 3 : 6) + (x.official ? 0 : 1);
+  const best = vids.filter(x => x.type === 'Trailer' || x.type === 'Teaser').sort((a, b) => rank(a) - rank(b))[0];
+  if (best) return '<a href="https://www.youtube.com/watch?v=' + encodeURIComponent(best.key) + '" target="_blank" rel="noopener">' + (best.iso_639_1 === 'de' ? 'Deutscher Trailer' : 'Trailer (Original)') + '</a>';
+  if (!d) return '';
+  return '<a href="https://www.youtube.com/results?search_query=' + encodeURIComponent(it.title + ' Trailer deutsch') + '" target="_blank" rel="noopener">Trailer suchen</a>';
+}
 async function openSheet(key) {
   const it = ITEMS.get(key) || lists.seen[key] || lists.watch[key];
   if (!it) return;
@@ -1021,12 +1040,12 @@ async function openSheet(key) {
       '<p>' + esc((d && d.overview) || it.overview || (d ? 'Keine Beschreibung vorhanden.' : 'Lade Details ...')) + '</p>' +
       chips('Im Abo bei', flat) + chips('Leihen', rent) + chips('Kaufen', buy) +
       (d && !flat.length && !rent.length && !buy.length ? '<div class="muted">Aktuell kein Streaming Anbieter in Deutschland bekannt.</div>' : '') +
-      '<div class="btns"><button data-act="seen" data-k="' + key + '" class="' + (seen ? 'on' : '') + '">Gesehen</button><button data-act="watch" data-k="' + key + '" class="' + (watch ? 'on' : '') + '">Merken</button><a href="https://www.justwatch.com/de/suche?q=' + encodeURIComponent(it.title) + '" target="_blank" rel="noopener">Bei JustWatch</a></div>' +
-      '<div id="aiBox" style="margin-top:12px">' + (store.get('ai_' + key, null) ? '<div class="ai">' + aiHtml(store.get('ai_' + key, null).text) + '</div>' : (state.lite ? '' : '<button class="chip" data-act="ai_title" data-k="' + key + '">Lohnt sich das?</button>')) + '</div>' +
+      '<div class="btns"><button data-act="seen" data-k="' + key + '" class="' + (seen ? 'on' : '') + '">Gesehen</button><button data-act="watch" data-k="' + key + '" class="' + (watch ? 'on' : '') + '">Merken</button><a href="https://www.justwatch.com/de/suche?q=' + encodeURIComponent(it.title) + '" target="_blank" rel="noopener">Bei JustWatch</a>' + trailerBtn(d, it) + '</div>' +
+      '<div id="aiBox" style="margin-top:12px">' + (store.get('ai_' + key, null) ? '<div class="ai"><div class="ailab">Lohnt sich das?</div>' + aiHtml(store.get('ai_' + key, null).text) + '</div>' : (state.lite ? '' : '<button class="aibtn" data-act="ai_title" data-k="' + key + '"><b>Lohnt sich das?</b><span>Kurze Einschätzung zu Kritik und Publikum, ohne Spoiler</span></button>')) + '</div>' +
       '<button class="more" data-act="close">Schließen</button><small>Streaming Daten: JustWatch via TMDB. Einschätzungen: Perplexity.</small>';
   };
   paint(null);
-  try { paint(await tmdb('/' + it.type + '/' + it.id, { language: 'de-DE', append_to_response: 'watch/providers' })); } catch (e) { paint({ overview: it.overview || 'Details konnten nicht geladen werden.' }); }
+  try { paint(await tmdb('/' + it.type + '/' + it.id, { language: 'de-DE', append_to_response: 'watch/providers,videos', include_video_language: 'de,en,null' })); } catch (e) { paint({ overview: it.overview || 'Details konnten nicht geladen werden.' }); }
 }
 function closeSheet() {
   $('#sheet').hidden = true; document.body.style.overflow = '';
@@ -1220,11 +1239,11 @@ async function runTitle(key) {
   const it = ITEMS.get(key) || lists.seen[key] || lists.watch[key];
   const box = $('#aiBox');
   if (!it || !box) return;
-  box.innerHTML = '<div class="muted">Einschätzung wird geholt ...</div>';
+  box.innerHTML = '<div class="aibtn busy"><b>Einschätzung wird geholt ...</b><span>Das dauert einen Moment</span></div>';
   try {
     const d = await askAI({ mode: 'title', title: it.title, type: it.type, year: (it.date || '').slice(0, 4) });
     store.set('ai_' + key, { text: d.text });
-    if ($('#aiBox')) $('#aiBox').innerHTML = '<div class="ai">' + aiHtml(d.text) + '</div>';
+    if ($('#aiBox')) $('#aiBox').innerHTML = '<div class="ai"><div class="ailab">Lohnt sich das?</div>' + aiHtml(d.text) + '</div>';
   } catch (e) { if ($('#aiBox')) $('#aiBox').innerHTML = '<div class="muted">' + esc(/PERPLEXITY_API_KEY/.test(e.message) ? 'Perplexity Schlüssel fehlt in Netlify.' : e.message) + '</div>'; }
 }
 
