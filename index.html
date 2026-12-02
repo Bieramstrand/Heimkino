@@ -600,7 +600,7 @@ function renderNav() {
 function go(tab) { state.tab = tab; store.set('tab', tab); renderNav(); window.scrollTo(0, 0); renderTab(); }
 function renderTab(opts) { const t = ++token; ({ heute: vHeute, charts: vCharts, releases: vReleases, gut: vGut, listen: vListen, news: vNews })[state.tab](t, opts || {}); }
 const alive = t => t === token;
-const foot = () => '<div class="foot">Filmdaten von TMDB. Streaming Verfügbarkeit von JustWatch. Version 1.7 über GitHub.</div>';
+const foot = () => '<div class="foot">Filmdaten von TMDB. Streaming Verfügbarkeit von JustWatch. Version 1.8 über GitHub.</div>';
 
 /* ---- Heute ---- */
 async function vHeute(t) {
@@ -664,9 +664,10 @@ async function vCharts(t) {
   const v = $('#view');
   const act = activeProv();
   const kino = state.chartsProv === 'kino';
-  if (!kino && !act.some(([k]) => k === state.chartsProv)) state.chartsProv = act[0][0];
-  const p = PROVIDERS[state.chartsProv];
-  const chipsHtml = '<div class="chips"><button class="chip ' + (kino ? 'on' : '') + '" data-s="chartsProv" data-v="kino">Kino</button>' + act.map(([k, x]) => '<button class="chip ' + (state.chartsProv === k ? 'on' : '') + '" data-s="chartsProv" data-v="' + k + '">' + x.name + '</button>').join('') + '</div>';
+  const disc = state.chartsProv === 'bluray';
+  if (!kino && !disc && !act.some(([k]) => k === state.chartsProv)) state.chartsProv = act[0][0];
+  const p = PROVIDERS[state.chartsProv] || {};
+  const chipsHtml = '<div class="chips"><button class="chip ' + (kino ? 'on' : '') + '" data-s="chartsProv" data-v="kino">Kino</button><button class="chip ' + (disc ? 'on' : '') + '" data-s="chartsProv" data-v="bluray">Bluray und DVD</button>' + act.map(([k, x]) => '<button class="chip ' + (state.chartsProv === k ? 'on' : '') + '" data-s="chartsProv" data-v="' + k + '">' + x.name + '</button>').join('') + '</div>';
   if (kino) {
     v.innerHTML = chipsHtml + '<h2>Jetzt im Kino <small>nach Beliebtheit</small></h2><div id="k1">' + skel() + '</div><h2>Bald im Kino</h2><div id="k2">' + skel() + '</div>' + foot();
     const today = todayStr();
@@ -676,6 +677,21 @@ async function vCharts(t) {
       addHype(list);
       const l = visible(list).slice(0, 15);
       $('#' + el).innerHTML = l.length ? row(l.map((i, n) => card(i, { rank: n + 1, hype: true })).join('')) : '<div class="note">Nichts gefunden.</div>';
+    }).catch(e => { if (alive(t)) $('#' + el).innerHTML = errBox(e); }));
+    return;
+  }
+  if (disc) {
+    v.innerHTML = chipsHtml + '<h2>Neu auf Bluray und DVD <small>nach Beliebtheit</small></h2><div id="b1">' + skel() + '</div><h2>Bald auf Bluray und DVD</h2><div id="b2">' + skel() + '</div>' + foot();
+    const today = todayStr();
+    const q = (from, to) => discover('movie', { region: 'DE', 'release_date.gte': from, 'release_date.lte': to, with_release_type: '5', sort_by: 'popularity.desc' });
+    [['b1', addDays(today, -45), today], ['b2', addDays(today, 1), addDays(today, 60)]].forEach(([el, from, to]) => q(from, to).then(async list => {
+      if (!alive(t)) return;
+      addHype(list);
+      const l = visible(list).slice(0, 15);
+      await fixDates(l, ['5'], from, to);
+      if (!alive(t)) return;
+      const ok = l.filter(i => !i.drop);
+      $('#' + el).innerHTML = ok.length ? row(ok.map((i, n) => card(i, { rank: n + 1, hype: true, sub: 'Film · ' + dayLabelShort(i.date) })).join('')) : '<div class="note">Nichts gefunden.</div>';
     }).catch(e => { if (alive(t)) $('#' + el).innerHTML = errBox(e); }));
     return;
   }
