@@ -234,7 +234,7 @@ const store = {
 
 /* Streamingdienste in Deutschland (TMDB Anbieter IDs, hier bei Bedarf anpassen) */
 /* Hauptbereiche, die sich in den Einstellungen ein und ausschalten lassen */
-const REL_DEFS = [['kino', 'Kino'], ['stream', 'Streaming'], ['bluray', 'Bluray und DVD'], ['serien', 'Serien'], ['doku', 'Dokus'], ['kids', 'Kinder']];
+const REL_DEFS = [['erwartet', 'Heiß erwartet'], ['kino', 'Kino'], ['stream', 'Streaming'], ['bluray', 'Bluray und DVD'], ['serien', 'Serien'], ['doku', 'Dokus'], ['kids', 'Kinder']];
 const SPORT_DEFS = [['bl1', 'Bundesliga'], ['bl2', '2. Liga'], ['ucl', 'Champions League'], ['dfb', 'DFB Pokal'], ['nat', 'Nationalmannschaft'], ['f1', 'Formel 1']];
 const PROVIDERS = {
   netflix:  { name: 'Netflix',     ids: '8' },
@@ -585,7 +585,7 @@ function epRow(e) {
 const state = {
   tab: store.get('tab', 'heute'), hideSeen: store.get('hideSeen', false), provOn: store.get('provOn', Object.keys(PROVIDERS)), dirty: false,
   lite: store.get('lite', false), showWeek: store.get('showWeek', true), showToday: store.get('showToday', true),
-  relOn: store.get('relOn', REL_DEFS.map(d => d[0])), sportOn: store.get('sportOn', SPORT_DEFS.map(d => d[0])),
+  relOn: (() => { let r = store.get('relOn', REL_DEFS.map(d => d[0])); if (!store.get('relMig1', false)) { if (!r.includes('erwartet')) r = ['erwartet'].concat(r); store.set('relOn', r); store.set('relMig1', true); } return r; })(), sportOn: store.get('sportOn', SPORT_DEFS.map(d => d[0])),
   chartsProv: 'netflix', relSeg: 'kino', relPop: store.get('relPop', 10), relPage: 1,
   goodSeg: 'movie', goodProv: 'all', goodPage: 1, listSeg: 'watch', jfType: 'all', jfQ: '', jfN: 60, sportSeg: 'alle', sportView: 'plan'
 };
@@ -606,7 +606,7 @@ function renderNav() {
 function go(tab) { state.tab = tab; store.set('tab', tab); renderNav(); window.scrollTo(0, 0); renderTab(); }
 function renderTab(opts) { const t = ++token; ({ heute: vHeute, charts: vCharts, releases: vReleases, gut: vGut, listen: vListen, news: vNews })[state.tab](t, opts || {}); }
 const alive = t => t === token;
-const foot = () => '<div class="foot">Filmdaten von TMDB. Streaming Verfügbarkeit von JustWatch. Version 1.9 über GitHub.</div>';
+const foot = () => '<div class="foot">Filmdaten von TMDB. Streaming Verfügbarkeit von JustWatch. Version 2.0 über GitHub.</div>';
 
 /* ---- Heute ---- */
 async function vHeute(t) {
@@ -756,7 +756,7 @@ async function vReleases(t, opts = {}) {
   if (!opts.more) {
     state.relTarget = 12;
     v.innerHTML = seg('relSeg', actRel, state.relSeg) +
-      (state.lite ? '' : seg('relPop', POPS.map(([val, l]) => [String(val), l]), String(state.relPop))) + (state.lite ? '' : '<div class="phint">Sterne zeigen die Beliebtheit: ★ ohne Nischentitel, ★★ beliebt, ★★★ sehr beliebt, ★★★★ Hype</div>') + '<div id="r1">' + skel(1) + '</div>' + foot();
+      (state.lite || state.relSeg === 'erwartet' ? '' : seg('relPop', POPS.map(([val, l]) => [String(val), l]), String(state.relPop))) + (state.lite || state.relSeg === 'erwartet' ? '' : '<div class="phint">Sterne zeigen die Beliebtheit: ★ ohne Nischentitel, ★★ beliebt, ★★★ sehr beliebt, ★★★★ Hype</div>') + '<div id="r1">' + skel(1) + '</div>' + foot();
   }
   const today = todayStr();
   const PAGE = 20;
@@ -787,6 +787,7 @@ async function vReleases(t, opts = {}) {
     return visible(l).sort((a, b) => (a.date || '9').localeCompare(b.date || '9'));
   };
   try {
+    if (state.relSeg === 'erwartet') { await erwartetHtml(t); return; }
     let all = [], list = [], p = 1, more = true;
     while (more && p <= 15) {
       const r = await fetchPage(p);
@@ -812,6 +813,34 @@ async function vReleases(t, opts = {}) {
       }).catch(() => {});
     }
   } catch (e) { if (alive(t)) $('#r1').innerHTML = errBox(e); }
+}
+
+
+/* ---- Heiß erwartet: angekündigte Serien und Filme, nach Beliebtheit ---- */
+const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+function erwDate(d) {
+  if (!d) return 'Termin offen';
+  const y = d.slice(0, 4), m = +d.slice(5, 7), day = +d.slice(8, 10);
+  if (d.endsWith('-01-01')) return 'Erwartet ' + y;
+  if (d <= addDays(todayStr(), 60)) return dayLabelShort(d);
+  return day + '. ' + MONATE[m - 1] + ' ' + y;
+}
+async function erwartetHtml(t) {
+  const today = todayStr();
+  const [tvA, tvB, mv] = await Promise.all([
+    discover('tv', { 'first_air_date.gte': today, 'first_air_date.lte': addDays(today, 900), sort_by: 'popularity.desc' }),
+    discover('tv', { with_status: '1|2', sort_by: 'popularity.desc' }),
+    discover('movie', { region: 'DE', 'primary_release_date.gte': today, 'primary_release_date.lte': addDays(today, 900), sort_by: 'popularity.desc' })
+  ]);
+  if (!alive(t)) return;
+  const pick = (arr, n) => {
+    const s = new Set();
+    return visible(arr.filter(i => (!i.date || i.date >= today) && i.poster && !s.has(i.key) && s.add(i.key))).sort((a, b) => b.pop - a.pop).slice(0, n);
+  };
+  const tv = pick(tvA.concat(tvB), 24), movies = pick(mv, 24);
+  const sec = (title, list, kind) => list.length ? foldH2('erw_' + kind, title) + '<div class="grid">' + list.map((i, n) => card(i, { rank: n + 1, sub: kind + ' · ' + erwDate(i.date) })).join('') + '</div>' : '';
+  $('#r1').innerHTML = (sec('Serien', tv, 'Serie') + sec('Filme', movies, 'Film') || '<div class="note">Gerade keine angekündigten Titel gefunden.</div>') +
+    '<div class="foot">Sortiert nach Beliebtheit, die Zahl ist der Platz. Termine können sich noch ändern.</div>';
 }
 
 /* ---- Gut (beste Bewertung) ---- */
